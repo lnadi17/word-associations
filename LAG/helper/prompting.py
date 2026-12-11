@@ -20,3 +20,22 @@ def prepare_conversation(cue_list):
             {"role": "user", "content": f"Input: {cue}\nOutput:"},
             ])
     return conversation_list
+
+
+def build_persona_system_prompt(persona_text):
+    return (
+        f"Adopt the following persona and respond from their perspective:\n"
+        f"{persona_text}\n\n"
+        f"{SYSTEM_PROMPT}"
+    )
+
+
+def prepare_persona_conversation(batch_items, persona_lookup):
+    conversation_list = []
+    for persona_id, _cue_idx, cue, _var_idx in batch_items:
+        system_content = build_persona_system_prompt(persona_lookup[persona_id])
+        conversation_list.append([
+            {"role": "system", "content": system_content},
+            {"role": "user", "content": f"Input: {cue}\nOutput:"},
+            ])
+    return conversation_list

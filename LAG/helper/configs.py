@@ -18,7 +18,10 @@ model_options = {
             "Qwen/Qwen3.8-27B",
             "Qwen/Qwen3.8-27B-FP8",
             "orcarouter/Qwen3.8-27B-Uncensored-FP8",
-            ]
+            ],
+        "inkling-2" : [
+            "thinkingmachines/Inkling-2-Mini",
+            ],
         }
 
 
@@ -75,6 +78,11 @@ models= {
         "orcarouter/Qwen3.8-27B-Uncensored-FP8" : {
             "enable_prefix_caching" : True,
             "tensor_parallel_size" : 2,
+            },
+        "thinkingmachines/Inkling-2-Mini" : {
+            "enable_prefix_caching" : True,
+            "tensor_parallel_size" : 2,
+            "max_model_len" : 8192,
             },
         }
 
@@ -145,6 +153,16 @@ samplers= {
             "presence_penalty" : 0.0,
             "repetition_penalty" : 1.0,
             },
+        "thinkingmachines/Inkling-2-Mini" : {
+            "temperature" : 1.0,
+            "top_p" : 1.0,
+            },
+        }
+
+chat_templates = {
+        "thinkingmachines/Inkling-2-Mini" : {
+            "reasoning_effort" : "none",
+            },
         }
 
 model_default= {
@@ -154,4 +172,8 @@ model_default= {
 
 sampler_default= {
         "temperature" : 1.0,
+        }
+
+chat_template_default = {
+        "enable_thinking" : False,
         }
