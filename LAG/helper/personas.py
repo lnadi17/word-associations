@@ -20,7 +20,7 @@ def load_personas_dataset(
 def get_persona_columns(dataset):
     """Return candidate persona columns from the dataset with meta_persona first."""
     all_cols = list(dataset.column_names)
-    excluded = {"id", "persona_id", "index", "idx"}
+    excluded = {"id", "persona_id", "persona_number", "index", "idx"}
     persona_cols = [
         col
         for col in all_cols
@@ -40,7 +40,15 @@ def format_persona_value(value):
     if value is None:
         return ""
     if isinstance(value, str):
-        return value.strip()
+        text = value.strip()
+        if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+            try:
+                unwrapped = json.loads(text)
+                if isinstance(unwrapped, str):
+                    text = unwrapped.strip()
+            except json.JSONDecodeError:
+                pass
+        return text
     if isinstance(value, dict):
         lines = []
         for k, v in value.items():
@@ -207,6 +215,39 @@ def save_assignments(
 def load_assignments(assignments_path):
     with open(assignments_path, "r") as f:
         return json.load(f)
+
+
+def filter_assignments(assignments_data, max_cues=None, samples_per_cue=None):
+    """Return a shallow-filtered assignments dict capped by max_cues and/or samples_per_cue."""
+    cue_cap = max_cues if (max_cues is not None and max_cues > 0) else None
+    sample_cap = (
+        samples_per_cue if (samples_per_cue is not None and samples_per_cue > 0) else None
+    )
+    if cue_cap is None and sample_cap is None:
+        return assignments_data
+
+    cue_counts = defaultdict(int)
+    filtered_assignments = []
+
+    for entry in assignments_data["assignments"]:
+        kept_cues = []
+        for cue_idx in entry["cue_indices"]:
+            if cue_cap is not None and cue_idx >= cue_cap:
+                continue
+            if sample_cap is not None and cue_counts[cue_idx] >= sample_cap:
+                continue
+            kept_cues.append(cue_idx)
+            cue_counts[cue_idx] += 1
+        if kept_cues:
+            filtered_assignments.append(
+                {"persona_id": entry["persona_id"], "cue_indices": kept_cues}
+            )
+
+    return {
+        "metadata": assignments_data.get("metadata", {}),
+        "cues": assignments_data["cues"],
+        "assignments": filtered_assignments,
+    }
 
 
 def generate_persona_batches(assignments_data, target_batch_size=25600):
