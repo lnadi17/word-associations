@@ -1,5 +1,6 @@
 import argparse
 from collections import defaultdict
+import glob
 import json
 import os
 import re
@@ -42,6 +43,14 @@ STANDARD_COLUMNS = [
     "finish_reason",
 ]
 PERSONA_COLUMNS = [
+    "prompt_index",
+    "variation_index",
+    "persona_id",
+    "cue",
+    "response",
+    "finish_reason",
+]
+PERSONA_COLUMNS_WITH_PROMPT = [
     "prompt_index",
     "variation_index",
     "persona_id",
@@ -295,18 +304,97 @@ def validate_csv_output(csv_path, mode_name, expected_rows, persona_lookup=None)
         return False, f"Found {leak_count} leaked thinking tags (e.g. {sample_leak!r})"
 
     if mode_name != "standard" and persona_lookup is not None:
+        has_prompt_text = "prompt_text" in df.columns
         for _, row in df.iterrows():
             pid = int(row["persona_id"])
-            expected_persona = persona_lookup[pid]
-            prompt_text = str(row["prompt_text"])
-            if expected_persona not in prompt_text:
-                return False, f"Formatted persona text missing from prompt_text for pid={pid}"
-            if mode_name == "expansive_persona" and (
-                r"\n" in prompt_text or r'\"' in prompt_text
-            ):
-                return False, f"Raw escape artifact found in prompt_text for pid={pid}"
+            if pid not in persona_lookup:
+                return False, f"Unexpected persona_id={pid} not in lookup"
+            if not str(row["cue"]).strip():
+                return False, f"Empty cue for pid={pid}"
+            if has_prompt_text:
+                expected_persona = persona_lookup[pid]
+                prompt_text = str(row["prompt_text"])
+                if expected_persona not in prompt_text:
+                    return False, f"Formatted persona text missing from prompt_text for pid={pid}"
+                if mode_name == "expansive_persona" and (
+                    r"\n" in prompt_text or r'\"' in prompt_text
+                ):
+                    return False, f"Raw escape artifact found in prompt_text for pid={pid}"
 
     return True, f"rows={len(df)}, sample={responses.iloc[0][:60]!r}"
+
+
+def audit_run_dir(audit_dir):
+    """Audit a completed full persona run directory and return 0 on pass, 1 on fail."""
+    outputs_dir = os.path.join(audit_dir, "outputs")
+    csvs = sorted(
+        glob.glob(os.path.join(outputs_dir, "*.csv")),
+        key=lambda p: int(os.path.splitext(os.path.basename(p))[0]),
+    )
+    if not csvs:
+        print(f"[FAIL] AUDIT {audit_dir} | No CSV files found in {outputs_dir}")
+        return 1
+
+    total_rows = 0
+    unique_cues = set()
+    unique_personas = set()
+    empty_count = 0
+    think_leaks = 0
+    finish_counts = defaultdict(int)
+    samples = []
+    expected_cols = None
+
+    for idx, path in enumerate(csvs):
+        df = pd.read_csv(path, keep_default_na=False)
+        cols = list(df.columns)
+        if expected_cols is None:
+            if cols not in (PERSONA_COLUMNS, PERSONA_COLUMNS_WITH_PROMPT):
+                print(f"[FAIL] AUDIT {audit_dir} | Unexpected columns in {path}: {cols}")
+                return 1
+            expected_cols = cols
+        elif cols != expected_cols:
+            print(f"[FAIL] AUDIT {audit_dir} | Inconsistent columns in {path}: {cols} != {expected_cols}")
+            return 1
+
+        total_rows += len(df)
+        unique_cues.update(df["cue"].astype(str).tolist())
+        unique_personas.update(df["persona_id"].tolist())
+        resps = df["response"].astype(str)
+        empty_count += int((resps.str.strip() == "").sum())
+        think_leaks += int(resps.str.contains(THINK_TAG_RE).sum())
+        for k, v in df["finish_reason"].value_counts().items():
+            finish_counts[str(k)] += int(v)
+        if idx == 0:
+            samples = df[["persona_id", "cue", "response", "finish_reason"]].head(3).to_dict("records")
+
+    elapsed = "N/A"
+    log_path = os.path.join(audit_dir, "logs", "vllm.log")
+    if os.path.exists(log_path):
+        with open(log_path, "r", errors="replace") as f:
+            m = re.search(r"ELAPSED TIME:\s*([^\n]+)", f.read())
+            if m:
+                elapsed = m.group(1).strip()
+
+    empty_rate = empty_count / total_rows if total_rows else 1.0
+    leak_rate = think_leaks / total_rows if total_rows else 1.0
+    passed = (
+        total_rows == 1221600
+        and len(unique_cues) == 12216
+        and len(unique_personas) == 48000
+        and empty_rate < 0.01
+        and leak_rate < 0.01
+    )
+
+    status = "PASS" if passed else "FAIL"
+    print(
+        f"[{status}] AUDIT {audit_dir} | csvs={len(csvs)} | rows={total_rows} | "
+        f"cues={len(unique_cues)} | personas={len(unique_personas)} | "
+        f"empty={empty_count} ({100*empty_rate:.4f}%) | "
+        f"think_leaks={think_leaks} ({100*leak_rate:.4f}%) | "
+        f"finish={dict(finish_counts)} | elapsed={elapsed}"
+    )
+    print(f"  samples: {samples}")
+    return 0 if passed else 1
 
 
 def run_gpu_subtest(
@@ -505,7 +593,16 @@ def main():
     parser.add_argument("--keep_outputs", action="store_true")
     parser.add_argument("--min_free_gb", type=float, default=30.0)
     parser.add_argument("--force", action="store_true")
+    parser.add_argument(
+        "--audit_dir",
+        type=str,
+        default="",
+        help="Audit a completed full persona run directory and exit.",
+    )
     args = parser.parse_args()
+
+    if args.audit_dir:
+        sys.exit(audit_run_dir(resolve_local_path(args.audit_dir)))
 
     selected_models = select_models(args.models, args.gpu_group)
     if not selected_models:

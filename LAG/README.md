@@ -58,6 +58,7 @@ All 12 active models run on 2 GPUs (`tensor_parallel_size: 2`) by default; the 3
 - `--output_dir PATH` — Custom output root directory instead of `./outputs/<model>_<timestamp>`.
 - `--gpu_memory_utilization FLOAT` — Override vLLM `gpu_memory_utilization`.
 - `--persona_chunk_size N` — Max prompts per `llm.generate()` call in persona mode (default `2048`).
+- `--include_prompt_text` — Include full `prompt_text` column in persona CSVs (omitted by default to reduce disk usage).
 
 ### Persona-Conditioned Inference
 
@@ -92,7 +93,7 @@ Results are written in batched CSV files (~25,600 rows per file) alongside vLLM 
 - **Standard mode:** `outputs/<model>_<timestamp>/outputs/<batch>.csv`
   - Columns: `prompt_index, variation_index, cue, prompt_text, response, finish_reason`
 - **Persona mode:** `outputs/<model>_personas_<persona_column>_<timestamp>/outputs/<batch>.csv`
-  - Columns: `prompt_index, variation_index, persona_id, cue, prompt_text, response, finish_reason`
+  - Columns: `prompt_index, variation_index, persona_id, cue, response, finish_reason` (pass `--include_prompt_text` to restore `prompt_text`)
 
 ## Project Structure
 

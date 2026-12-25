@@ -174,6 +174,7 @@ def main_personas(
     max_batches=None,
     output_dir="",
     persona_chunk_size=DEFAULT_PERSONA_CHUNK_SIZE,
+    include_prompt_text=False,
 ):
     model_name = get_model_name(model)
     safe_col = sanitize_name(persona_column)
@@ -206,15 +207,17 @@ def main_personas(
                 for local_idx, (item, req_output) in enumerate(zip(chunk_items, outputs)):
                     persona_id, _cue_idx, cue, var_idx = item
                     completion = req_output.outputs[0]
-                    rows.append({
+                    row = {
                         "prompt_index": chunk_start + local_idx,
                         "variation_index": var_idx,
                         "persona_id": persona_id,
                         "cue": cue,
-                        "prompt_text": req_output.prompt,
-                        "response": completion.text,
-                        "finish_reason": completion.finish_reason,
-                    })
+                    }
+                    if include_prompt_text:
+                        row["prompt_text"] = req_output.prompt
+                    row["response"] = completion.text
+                    row["finish_reason"] = completion.finish_reason
+                    rows.append(row)
             df = pd.DataFrame(rows)
             df.to_csv(os.path.join(llm_output_dir, f"{batch_idx}.csv"), index=False)
 
@@ -242,6 +245,12 @@ if "__main__" == __name__:
     parser.add_argument("--output_dir", type=str, default="")
     parser.add_argument("--gpu_memory_utilization", type=float, default=None)
     parser.add_argument("--persona_chunk_size", type=int, default=DEFAULT_PERSONA_CHUNK_SIZE)
+    parser.add_argument(
+        "--include_prompt_text",
+        action="store_true",
+        default=False,
+        help="Include full prompt_text column in persona CSVs (omitted by default to reduce disk usage).",
+    )
 
     args = parser.parse_args()
 
@@ -403,6 +412,7 @@ if "__main__" == __name__:
             max_batches=args.max_batches,
             output_dir=args.output_dir,
             persona_chunk_size=args.persona_chunk_size,
+            include_prompt_text=args.include_prompt_text,
         )
     else:
         dataloader = generate_dataloader(
